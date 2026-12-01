@@ -16,6 +16,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let selectedFile = null;
 
+    // Show which engines the server is configured with
+    fetch('/api/config')
+        .then(r => r.json())
+        .then(cfg => {
+            document.getElementById('engineInfo').textContent =
+                `FFmpeg → ${cfg.stt} → ${cfg.analysis} soft-skill analysis`;
+        })
+        .catch(() => {});
+
     // --- Drag and Drop Handlers ---
     ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
         dropzone.addEventListener(eventName, preventDefaults, false);
@@ -109,6 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             renderTranscript(data.segments);
             renderAnalysis(data.analysis);
+            renderStats(data.stats);
         } catch (error) {
             showError(error.message);
             uploadForm.classList.remove('hidden');
@@ -154,6 +164,15 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             analysisContainer.classList.add('hidden');
         }
+    }
+
+    function renderStats(stats) {
+        const el = document.getElementById('statsLine');
+        if (!stats) { el.textContent = ''; return; }
+        const mb = b => (b / 1048576).toFixed(1) + ' MB';
+        el.textContent =
+            `Video ${mb(stats.videoBytes)} → audio ${mb(stats.audioBytes)} (${stats.compressionPct}% smaller) · ` +
+            `FFmpeg ${stats.ffmpegMs} ms · ${stats.provider} STT ${stats.sttMs} ms · analysis ${stats.analysisMs} ms`;
     }
 
     function showError(msg) {

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Groq Video Transcription</title>
+    <title>Media Intelligence Pipeline</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
@@ -11,7 +11,7 @@
     <div class="app-container">
         <header>
             <h1 class="gradient-text">Lightning Fast Transcription</h1>
-            <p class="subtitle">Powered by Groq LPU & Whisper Large v3</p>
+            <p class="subtitle" id="engineInfo">FFmpeg → speech-to-text → Sarvam-105B soft-skill analysis</p>
         </header>
 
         <main>
@@ -54,6 +54,8 @@
                         <!-- AI analysis will be rendered here -->
                     </div>
                 </div>
+
+                <p id="statsLine" class="loading-subtext"></p>
 
                 <div class="results-header">
                     <h2>Transcription Result</h2>

@@ -18,9 +18,10 @@ const TRANSCRIPT_DIR = path.join(BASE_DIR, "storage", "transcripts");
 });
 
 /**
- * Processes a video file: converts to mp3, transcribes with Groq, and saves transcript.
+ * Processes a video file: extracts compressed mp3 audio with ffmpeg, transcribes it
+ * with Groq Whisper or Sarvam Saaras (STT_PROVIDER), and saves the transcript.
  * @param {string} videoInputPath - The path to the uploaded video file.
- * @returns {Promise<Array>} The parsed segments of the transcript.
+ * @returns {Promise<{segments: Array, stats: object}>} Transcript segments plus sizes/timings.
  */
 async function processVideoPipeline(videoInputPath) {
   const videoPath = path.resolve(videoInputPath);
@@ -37,6 +38,8 @@ async function processVideoPipeline(videoInputPath) {
     console.log(`[+] Ingesting video to storage: ${storedVideo}`);
     fs.copyFileSync(videoPath, storedVideo);
   }
+
+  const videoBytes = fs.statSync(storedVideo).size;
 
   // Step 2: Extract & Compress Audio using ffmpeg
   const audioOutput = path.join(AUDIO_DIR, `${videoStem}.mp3`);
@@ -58,6 +61,7 @@ async function processVideoPipeline(videoInputPath) {
     audioOutput,
   ];
 
+  const ffmpegStart = Date.now();
   try {
     await new Promise((resolve, reject) => {
       const ffmpeg = spawn("ffmpeg", ffmpegCmd, { stdio: "ignore" });
@@ -74,66 +78,94 @@ async function processVideoPipeline(videoInputPath) {
   } catch (error) {
     throw new Error(`ffmpeg extraction failed: ${error.message}`);
   }
+  const ffmpegMs = Date.now() - ffmpegStart;
 
-  // Step 3: Run Speech-to-Text via Groq LPU API
-  console.log(`[+] Initiating Groq LPU engine...`);
+  // Step 3: Speech-to-text with the configured provider
+  const provider = getSttProvider();
+  console.log(`[+] Transcribing with ${provider === "groq" ? "Groq Whisper" : "Sarvam Saaras"}...`);
+  const sttStart = Date.now();
+  let formattedSegments;
   try {
-    const client = new Groq(); // Fetches GROQ_API_KEY from environment
-
-    // const transcription = await client.audio.transcriptions.create({
-    //     file: fs.createReadStream(audioOutput),
-    //     model: "whisper-large-v3-turbo",
-    //     response_format: "verbose_json",
-    //     timestamp_granularities: ["segment"],
-    //     temperature: 0.0
-    // });
-    //
-    //
-    const client1 = new SarvamAIClient({
-      apiSubscriptionKey: process.env.SARVAM_API_KEY,
-    });
-    const audiofile = fs.createReadStream(audioOutput);
-
-    const transcription = await client1.speechToText.transcribe({
-      file: audiofile,
-      model: "saaras:v3",
-      mode: "transcribe",
-    });
-
-    // Step 4: Format and Store Transcript
-    const transcriptFile = path.join(TRANSCRIPT_DIR, `${videoStem}_transcript.txt`);
-    const out = fs.createWriteStream(transcriptFile, { encoding: "utf8" });
-
-    const formattedSegments = [];
-    
-    // Sarvam synchronous API returns the full text in `transcript`, not in `segments`
-    if (transcription.transcript) {
-      out.write(transcription.transcript);
-      // Pass the text without timestamps since Sarvam doesn't provide them
-      formattedSegments.push({ text: transcription.transcript });
-    } else if (transcription.segments) {
-      // Fallback in case a different Sarvam model or API version returns segments
-      for (const segment of transcription.segments) {
-        const start = segment.start.toFixed(2).padStart(5, "0");
-        const end = segment.end.toFixed(2).padStart(5, "0");
-        const text = segment.text;
-        const line = `[${start}s -> ${end}s]: ${text}\n`;
-        out.write(line);
-        formattedSegments.push({ start, end, text });
-      }
-    }
-    
-    out.end();
-
-    console.log(`[✔] Complete! Pipeline transcript saved to: ${transcriptFile}\n`);
-
-    // Return segments for the API response
-    return formattedSegments;
+    formattedSegments =
+      provider === "groq"
+        ? await transcribeWithGroq(audioOutput)
+        : await transcribeWithSarvam(audioOutput);
   } catch (error) {
-    throw new Error(`Groq API Transmission failed: ${error.message || error}`);
+    throw new Error(`${provider} transcription failed: ${error.message || error}`);
   }
+  const sttMs = Date.now() - sttStart;
+
+  // Step 4: Store transcript
+  const transcriptFile = path.join(TRANSCRIPT_DIR, `${videoStem}_transcript.txt`);
+  const lines = formattedSegments.map((s) =>
+    s.start !== undefined ? `[${s.start}s -> ${s.end}s]: ${s.text}` : s.text,
+  );
+  fs.writeFileSync(transcriptFile, lines.join("\n"), "utf8");
+  console.log(`[✔] Complete! Transcript saved to: ${transcriptFile}\n`);
+
+  return {
+    segments: formattedSegments,
+    stats: {
+      provider,
+      videoBytes,
+      audioBytes: fs.statSync(audioOutput).size,
+      ffmpegMs,
+      sttMs,
+    },
+  };
+}
+
+/**
+ * Which STT engine to use: STT_PROVIDER=groq|sarvam, or (if unset) Groq when
+ * GROQ_API_KEY is configured, otherwise Sarvam.
+ */
+function getSttProvider() {
+  const explicit = (process.env.STT_PROVIDER || "").toLowerCase();
+  if (explicit === "groq" || explicit === "sarvam") return explicit;
+  return hasKey(process.env.GROQ_API_KEY) ? "groq" : "sarvam";
+}
+
+function hasKey(value) {
+  return Boolean(value) && !/^your_.*_here$/.test(value);
+}
+
+// Groq Whisper (whisper-large-v3-turbo on Groq LPUs): fast, with segment timestamps
+async function transcribeWithGroq(audioPath) {
+  if (!hasKey(process.env.GROQ_API_KEY)) throw new Error("GROQ_API_KEY is not set");
+  const client = new Groq(); // reads GROQ_API_KEY from the environment
+  const transcription = await client.audio.transcriptions.create({
+    file: fs.createReadStream(audioPath),
+    model: "whisper-large-v3-turbo",
+    response_format: "verbose_json",
+    timestamp_granularities: ["segment"],
+    temperature: 0.0,
+  });
+  return (transcription.segments || []).map((segment) => ({
+    start: segment.start.toFixed(2).padStart(5, "0"),
+    end: segment.end.toFixed(2).padStart(5, "0"),
+    text: segment.text.trim(),
+  }));
+}
+
+// Sarvam Saaras v3: tuned for Indian languages and accents; returns plain text
+async function transcribeWithSarvam(audioPath) {
+  if (!hasKey(process.env.SARVAM_API_KEY)) throw new Error("SARVAM_API_KEY is not set");
+  const client = new SarvamAIClient({ apiSubscriptionKey: process.env.SARVAM_API_KEY });
+  const transcription = await client.speechToText.transcribe({
+    file: fs.createReadStream(audioPath),
+    model: "saaras:v3",
+    mode: "transcribe",
+  });
+  if (transcription.transcript) return [{ text: transcription.transcript }];
+  // Fallback in case a model/API version returns segments
+  return (transcription.segments || []).map((segment) => ({
+    start: segment.start.toFixed(2).padStart(5, "0"),
+    end: segment.end.toFixed(2).padStart(5, "0"),
+    text: segment.text,
+  }));
 }
 
 module.exports = {
   processVideoPipeline,
+  getSttProvider,
 };
