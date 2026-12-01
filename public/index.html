@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Groq Video Transcription</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <header>
+            <h1 class="gradient-text">Lightning Fast Transcription</h1>
+            <p class="subtitle">Powered by Groq LPU & Whisper Large v3</p>
+        </header>
+
+        <main>
+            <div class="upload-card">
+                <form id="uploadForm">
+                    <div id="dropzone" class="dropzone">
+                        <svg class="upload-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                        </svg>
+                        <p class="dropzone-text">Drag & drop your video here, or <span class="highlight">browse</span></p>
+                        <p class="dropzone-hint">Supports MP4, MKV, MOV, AVI</p>
+                        <input type="file" id="videoInput" name="video" accept="video/*" hidden>
+                    </div>
+                    
+                    <div id="fileInfo" class="file-info hidden">
+                        <span id="fileName" class="file-name"></span>
+                        <button type="button" id="removeFileBtn" class="remove-btn">×</button>
+                    </div>
+
+                    <button type="submit" id="submitBtn" class="submit-btn" disabled>Transcribe Video</button>
+                </form>
+            </div>
+
+            <div id="loadingState" class="loading-state hidden">
+                <div class="spinner"></div>
+                <p class="loading-text">Processing your video...</p>
+                <p class="loading-subtext">Extracting audio and generating transcript</p>
+            </div>
+
+            <div id="errorState" class="error-state hidden">
+                <p id="errorText"></p>
+            </div>
+
+            <div id="resultsContainer" class="results-container hidden">
+                <div id="analysisContainer" class="analysis-container hidden">
+                    <div class="analysis-header">
+                        <h2>✨ AI Analysis (Sarvam AI)</h2>
+                    </div>
+                    <div id="analysisContent" class="analysis-content">
+                        <!-- AI analysis will be rendered here -->
+                    </div>
+                </div>
+
+                <div class="results-header">
+                    <h2>Transcription Result</h2>
+                    <button id="copyBtn" class="copy-btn">Copy to Clipboard</button>
+                </div>
+                <div id="transcriptContent" class="transcript-content">
+                    <!-- Segments will be rendered here -->
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
